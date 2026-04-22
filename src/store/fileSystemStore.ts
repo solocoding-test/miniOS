@@ -27,6 +27,7 @@ interface FileSystemStore extends FileSystemState {
   currentLockOwner: Map<string, string>;
 
   init: () => Promise<void>;
+  reinitFileSystem: () => Promise<void>;
   saveToDB: () => Promise<void>;
   loadFromDB: () => Promise<boolean>;
   allocateInode: (type: FileType, options?: Partial<{ size: number; owner: string; group: string; permissions: number }>) => Inode;
@@ -116,17 +117,10 @@ export const useFileSystemStore = create<FileSystemStore>((set, get) => ({
       const inodeTable = new Map<number, Inode>([[ROOT_INO, rootInode]]);
       const blocks = new Map<number, string>();
       
-      const rootBlock = get().allocateBlock();
-      blocks.set(rootBlock, JSON.stringify(rootDir));
-      inodeTable.get(ROOT_INO)!.blocks = [rootBlock];
-      inodeTable.get(ROOT_INO)!.size = JSON.stringify(rootDir).length;
-
-      const freeBlocks = TOTAL_BLOCKS - 1;
-
       set({
         superblock: {
           totalBlocks: TOTAL_BLOCKS,
-          freeBlocks,
+          freeBlocks: TOTAL_BLOCKS,
           totalInodes: 1024,
           freeInodes: 1023,
           blockSize: DEFAULT_BLOCK_SIZE,
@@ -136,9 +130,14 @@ export const useFileSystemStore = create<FileSystemStore>((set, get) => ({
         freeBlockBitmap,
         nextIno: ROOT_INO + 1,
         rootIno: ROOT_INO,
-        isInitialized: true,
-        isLoading: false,
+        isInitialized: false,
+        isLoading: true,
       });
+
+      const rootBlock = get().allocateBlock();
+      blocks.set(rootBlock, JSON.stringify(rootDir));
+      inodeTable.get(ROOT_INO)!.blocks = [rootBlock];
+      inodeTable.get(ROOT_INO)!.size = JSON.stringify(rootDir).length;
 
       const { createDirectory, createFile } = get();
       
@@ -148,6 +147,7 @@ export const useFileSystemStore = create<FileSystemStore>((set, get) => ({
       createDirectory("/", "etc");
       createDirectory("/", "tmp");
       createDirectory("/", "home");
+      createDirectory("/home", "root");
       createDirectory("/usr", "bin");
 
       const etcPasswd = `root:x:0:0:root:/root:/bin/bash
@@ -174,9 +174,28 @@ Type 'help' to see available commands.
 Enjoy your stay!`;
       createFile("/", "README.txt", "file", { content: welcome });
 
+      set({
+        isInitialized: true,
+        isLoading: false,
+      });
+
       await get().saveToDB();
     } else {
-      set({ isInitialized: true, isLoading: false });
+      const { freeBlockBitmap, pathToInode } = get();
+      
+      if (freeBlockBitmap.size === 0) {
+        console.warn("Loaded filesystem has no free blocks - reinitializing...");
+        await get().reinitFileSystem();
+      } else {
+        const homeRootIno = pathToInode("/home/root");
+        if (homeRootIno === null) {
+          console.warn("/home/root directory missing - recreating...");
+          const { createDirectory } = get();
+          createDirectory("/home", "root");
+          await get().saveToDB();
+        }
+        set({ isInitialized: true, isLoading: false });
+      }
     }
   },
 
@@ -237,6 +256,123 @@ Enjoy your stay!`;
       console.error("Failed to load filesystem from IndexedDB:", e);
       return false;
     }
+  },
+
+  reinitFileSystem: async () => {
+    set({
+      isLoading: true,
+      isInitialized: false,
+    });
+
+    try {
+      const db = await openDB(DB_NAME, DB_VERSION, {
+        upgrade(db) {
+          if (!db.objectStoreNames.contains("filesystem")) {
+            db.createObjectStore("filesystem");
+          }
+        },
+      });
+
+      await db.delete("filesystem", "state");
+      db.close();
+      
+      console.log("Cleared existing filesystem from IndexedDB");
+    } catch (e) {
+      console.error("Failed to clear IndexedDB:", e);
+    }
+
+    const freeBlockBitmap = new Set<number>();
+    for (let i = 0; i < TOTAL_BLOCKS; i++) {
+      freeBlockBitmap.add(i);
+    }
+
+    const rootInode: Inode = {
+      ino: ROOT_INO,
+      type: "directory",
+      size: 0,
+      owner: DEFAULT_UID,
+      group: DEFAULT_GID,
+      permissions: DEFAULT_DIR_PERMISSIONS,
+      ctime: Date.now(),
+      mtime: Date.now(),
+      atime: Date.now(),
+      links: 2,
+      blocks: [],
+    };
+
+    const rootDir: Directory = {
+      entries: [
+        { name: ".", ino: ROOT_INO },
+        { name: "..", ino: ROOT_INO },
+      ],
+    };
+
+    const inodeTable = new Map<number, Inode>([[ROOT_INO, rootInode]]);
+    const blocks = new Map<number, string>();
+    
+    set({
+      superblock: {
+        totalBlocks: TOTAL_BLOCKS,
+        freeBlocks: TOTAL_BLOCKS,
+        totalInodes: 1024,
+        freeInodes: 1023,
+        blockSize: DEFAULT_BLOCK_SIZE,
+      },
+      inodeTable,
+      blocks,
+      freeBlockBitmap,
+      nextIno: ROOT_INO + 1,
+      rootIno: ROOT_INO,
+      isInitialized: false,
+      isLoading: true,
+    });
+
+    const rootBlock = get().allocateBlock();
+    blocks.set(rootBlock, JSON.stringify(rootDir));
+    inodeTable.get(ROOT_INO)!.blocks = [rootBlock];
+    inodeTable.get(ROOT_INO)!.size = JSON.stringify(rootDir).length;
+
+    const { createDirectory, createFile } = get();
+    
+    createDirectory("/", "bin");
+    createDirectory("/", "usr");
+    createDirectory("/", "root");
+    createDirectory("/", "etc");
+    createDirectory("/", "tmp");
+    createDirectory("/", "home");
+    createDirectory("/home", "root");
+    createDirectory("/usr", "bin");
+
+    const etcPasswd = `root:x:0:0:root:/root:/bin/bash
+user:x:1000:1000:User:/home/user:/bin/bash`;
+    createFile("/etc", "passwd", "file", { content: etcPasswd });
+
+    const etcGroup = `root:x:0:
+user:x:1000:`;
+    createFile("/etc", "group", "file", { content: etcGroup });
+
+    const profile = `export PATH="/bin:/usr/bin"
+export HOME="/root"
+export PS1="\\u@\\h:\\w\\$ "`;
+    createFile("/etc", "profile", "file", { content: profile });
+
+    const bashrc = `alias ls="ls --color=auto"
+alias ll="ls -la"`;
+    createFile("/root", ".bashrc", "file", { content: bashrc });
+
+    const welcome = `Welcome to MiniOS!
+
+This is a web-based operating system simulator.
+Type 'help' to see available commands.
+Enjoy your stay!`;
+    createFile("/", "README.txt", "file", { content: welcome });
+
+    set({
+      isInitialized: true,
+      isLoading: false,
+    });
+
+    await get().saveToDB();
   },
 
   allocateInode: (type, options = {}) => {
