@@ -116,3 +116,5 @@ export function Desktop() {
     </div>
   );
 }
+
+export default Desktop;
