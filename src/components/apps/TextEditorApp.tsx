@@ -79,7 +79,12 @@ export default function TextEditorApp({ windowId, initialFile }: TextEditorAppPr
       if (existingInode) {
         await writeFile(existingInode, content);
       } else {
-        await createFile(dirInode, fileName, 0o644, "root", "root", content);
+        createFile(dirPath, fileName, "file", { 
+          permissions: 0o644, 
+          owner: "root", 
+          group: "root",
+          content 
+        });
       }
 
       setCurrentPath(path);

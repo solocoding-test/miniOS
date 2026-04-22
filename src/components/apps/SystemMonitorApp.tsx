@@ -12,7 +12,7 @@ type SortField = "pid" | "name" | "state" | "cpu" | "memory";
 type SortDirection = "asc" | "desc";
 
 export default function SystemMonitorApp({ windowId }: SystemMonitorAppProps) {
-  const { processes, getProcess, killProcess, updateProcess } = useProcessStore();
+  const { processes, getProcess, killProcess } = useProcessStore();
   const { superblock, inodeTable } = useFileSystemStore();
 
   const [sortField, setSortField] = useState<SortField>("pid");
@@ -23,11 +23,12 @@ export default function SystemMonitorApp({ windowId }: SystemMonitorAppProps) {
   const [memoryHistory, setMemoryHistory] = useState<number[]>([]);
 
   const MAX_HISTORY = 60;
+  const processesArray = Array.from(processes.values());
 
   useEffect(() => {
     const interval = setInterval(() => {
-      const runningProcesses = processes.filter((p) => p.state === "running").length;
-      const cpuUsage = Math.min(100, (runningProcesses / Math.max(1, processes.length)) * 100 + Math.random() * 10);
+      const runningProcesses = processesArray.filter((p) => p.state === "running").length;
+      const cpuUsage = Math.min(100, (runningProcesses / Math.max(1, processesArray.length)) * 100 + Math.random() * 10);
       const memoryUsage = Math.min(100, 30 + Math.random() * 20);
 
       setCpuHistory((prev) => {
@@ -42,7 +43,7 @@ export default function SystemMonitorApp({ windowId }: SystemMonitorAppProps) {
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [processes]);
+  }, [processesArray]);
 
   const handleSort = useCallback((field: SortField) => {
     if (sortField === field) {
@@ -56,7 +57,7 @@ export default function SystemMonitorApp({ windowId }: SystemMonitorAppProps) {
   const handleKill = async () => {
     if (selectedPid === null) return;
     if (confirm(`Kill process ${selectedPid}?`)) {
-      await killProcess(selectedPid);
+      killProcess(selectedPid);
       setSelectedPid(null);
     }
   };
@@ -81,7 +82,7 @@ export default function SystemMonitorApp({ windowId }: SystemMonitorAppProps) {
     return sortDirection === "asc" ? "↑" : "↓";
   };
 
-  const filteredAndSortedProcesses = [...processes]
+  const filteredAndSortedProcesses = processesArray
     .filter((p) => {
       if (!searchText) return true;
       const searchLower = searchText.toLowerCase();
@@ -113,9 +114,9 @@ export default function SystemMonitorApp({ windowId }: SystemMonitorAppProps) {
       return sortDirection === "asc" ? comparison : -comparison;
     });
 
-  const runningCount = processes.filter((p) => p.state === "running").length;
+  const runningCount = processesArray.filter((p) => p.state === "running").length;
   const totalMemory = 1024 * 1024;
-  const usedMemory = processes.reduce((acc, p) => acc + (p.memoryUsage || 0), 0);
+  const usedMemory = processesArray.reduce((acc, p) => acc + (p.memoryUsage || 0), 0);
   const freeMemory = totalMemory - usedMemory;
 
   const renderChart = (data: number[], label: string, color: string) => {
@@ -302,7 +303,7 @@ export default function SystemMonitorApp({ windowId }: SystemMonitorAppProps) {
 
       <div className="px-3 py-1.5 bg-gray-800 border-t border-gray-700 text-xs text-gray-400 flex items-center justify-between">
         <span>
-          Showing {filteredAndSortedProcesses.length} of {processes.length} processes
+          Showing {filteredAndSortedProcesses.length} of {processesArray.length} processes
         </span>
         <div className="flex items-center gap-4">
           <span className="flex items-center gap-1">

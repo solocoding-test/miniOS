@@ -74,8 +74,8 @@ export function Window({ window }: WindowProps) {
     (e: PointerEvent) => {
       if (draggingWindow === window.id) {
         setIsDraggingThis(true);
-        const screenWidth = window.innerWidth;
-        const screenHeight = window.innerHeight - TASKBAR_HEIGHT;
+        const screenWidth = globalThis.window.innerWidth;
+        const screenHeight = globalThis.window.innerHeight - TASKBAR_HEIGHT;
         handleDragMove(e.clientX, e.clientY, screenWidth, screenHeight);
       } else if (resizingWindow === window.id) {
         setIsResizingThis(true);
@@ -115,8 +115,8 @@ export function Window({ window }: WindowProps) {
 
   const getSnapPreview = () => {
     if (snapRegion && draggingWindow === window.id) {
-      const screenWidth = window.innerWidth;
-      const screenHeight = window.innerHeight - TASKBAR_HEIGHT;
+      const screenWidth = globalThis.window.innerWidth;
+      const screenHeight = globalThis.window.innerHeight - TASKBAR_HEIGHT;
 
       switch (snapRegion) {
         case "left":
@@ -148,13 +148,15 @@ export function Window({ window }: WindowProps) {
   const snapPreview = getSnapPreview();
 
   const renderAppContent = () => {
+    const initialFile = window.state?.initialFile as { path: string; name: string } | undefined;
+
     switch (window.appType) {
       case "terminal":
         return <TerminalApp windowId={window.id} />;
       case "file-manager":
         return <FileManagerApp windowId={window.id} />;
       case "text-editor":
-        return <TextEditorApp windowId={window.id} />;
+        return <TextEditorApp windowId={window.id} initialFile={initialFile} />;
       case "system-monitor":
         return <SystemMonitorApp windowId={window.id} />;
       case "settings":

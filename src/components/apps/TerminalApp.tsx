@@ -1,14 +1,11 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback } from "react";
-import { useProcessStore } from "@/store/processStore";
 import { useFileSystemStore } from "@/store/fileSystemStore";
 import { useSettingsStore } from "@/store/settingsStore";
 import { DEFAULT_ENV } from "@/lib/constants";
-import { lex } from "@/lib/shell/parser";
-import { parse } from "@/lib/shell/parser";
-import { executeAST, COMMAND_REGISTRY, executeSimpleCommand } from "@/lib/shell/executor";
-import type { Process, ProcessState } from "@/lib/types";
+import { executeCommand } from "@/lib/shell/simpleShell";
+import type { ShellContext } from "@/lib/shell/simpleShell";
 
 interface TerminalAppProps {
   windowId: string;
@@ -28,13 +25,11 @@ export default function TerminalApp({ windowId }: TerminalAppProps) {
   const [env, setEnv] = useState<Record<string, string>>({ ...DEFAULT_ENV });
   const [cursorPos, setCursorPos] = useState(0);
 
-  const { createProcess, getProcess, updateProcess, setProcessState } = useProcessStore();
-  const { readFile, pathToInode, inodeToPath, readDirectory, getInode } = useFileSystemStore();
+  const { pathToInode, readDirectory, getInode } = useFileSystemStore();
   const { settings } = useSettingsStore();
 
   const inputRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  const [processId, setProcessId] = useState<number | null>(null);
 
   useEffect(() => {
     const welcomeOutput: TerminalHistoryEntry[] = [
@@ -44,15 +39,6 @@ export default function TerminalApp({ windowId }: TerminalAppProps) {
       { type: "output", content: "" },
     ];
     setHistory(welcomeOutput);
-
-    const pid = createProcess({
-      name: "bash",
-      priority: 10,
-      parentPid: 1,
-      env: { ...DEFAULT_ENV },
-    });
-    setProcessId(pid);
-    setProcessState(pid, "running");
   }, []);
 
   useEffect(() => {
@@ -66,9 +52,7 @@ export default function TerminalApp({ windowId }: TerminalAppProps) {
   }, [cwd]);
 
   const handleKeyDown = async (e: React.KeyboardEvent) => {
-    const isExecuting = false;
-
-    if (e.key === "Enter" && !isExecuting) {
+    if (e.key === "Enter") {
       e.preventDefault();
       if (currentInput.trim()) {
         setHistory((prev) => [
@@ -78,7 +62,7 @@ export default function TerminalApp({ windowId }: TerminalAppProps) {
         setCommandHistory((prev) => [...prev, currentInput]);
         setHistoryIndex(-1);
 
-        await executeCommand(currentInput);
+        await runCommand(currentInput);
       } else {
         setHistory((prev) => [
           ...prev,
@@ -112,10 +96,12 @@ export default function TerminalApp({ windowId }: TerminalAppProps) {
         setCursorPos(0);
       }
     } else if (e.key === "ArrowLeft") {
+      e.preventDefault();
       if (cursorPos > 0) {
         setCursorPos((prev) => prev - 1);
       }
     } else if (e.key === "ArrowRight") {
+      e.preventDefault();
       if (cursorPos < currentInput.length) {
         setCursorPos((prev) => prev + 1);
       }
@@ -123,17 +109,21 @@ export default function TerminalApp({ windowId }: TerminalAppProps) {
       e.preventDefault();
       await handleTabCompletion();
     } else if (e.key === "Backspace") {
+      e.preventDefault();
       if (cursorPos > 0) {
         setCurrentInput((prev) => prev.slice(0, cursorPos - 1) + prev.slice(cursorPos));
         setCursorPos((prev) => prev - 1);
       }
     } else if (e.key === "Delete") {
+      e.preventDefault();
       if (cursorPos < currentInput.length) {
         setCurrentInput((prev) => prev.slice(0, cursorPos) + prev.slice(cursorPos + 1));
       }
     } else if (e.key === "Home") {
+      e.preventDefault();
       setCursorPos(0);
     } else if (e.key === "End") {
+      e.preventDefault();
       setCursorPos(currentInput.length);
     } else if (e.ctrlKey && e.key === "c") {
       e.preventDefault();
@@ -162,31 +152,13 @@ export default function TerminalApp({ windowId }: TerminalAppProps) {
 
     if (!lastPart) return;
 
-    let completions: string[] = [];
-
-    if (parts.length === 1 || parts[parts.length - 2]?.match(/^(cd|ls|cat|rm|mkdir|rmdir)$/)) {
-      completions = await getPathCompletions(lastPart);
-    }
-
-    if (parts.length === 1) {
-      const commandCompletions = Object.keys(COMMAND_REGISTRY).filter((cmd) =>
-        cmd.startsWith(lastPart)
-      );
-      completions = [...new Set([...completions, ...commandCompletions])];
-    }
+    const completions = await getPathCompletions(lastPart);
 
     if (completions.length === 1) {
       const commonPrefix = getCommonPrefix(completions);
       const newInput = currentInput.slice(0, currentInput.length - lastPart.length) + commonPrefix;
       setCurrentInput(newInput);
       setCursorPos(newInput.length);
-
-      if (commonPrefix === completions[0] && !commonPrefix.endsWith("/")) {
-        setHistory((prev) => [
-          ...prev,
-          { type: "output", content: getPrompt() + currentInput },
-        ]);
-      }
     } else if (completions.length > 1) {
       setHistory((prev) => [
         ...prev,
@@ -222,41 +194,39 @@ export default function TerminalApp({ windowId }: TerminalAppProps) {
         prefix = partial;
       }
 
-      const inode = await pathToInode(searchPath);
-      if (!inode) return [];
+      const listDir = useFileSystemStore.getState().listDirectory;
+      const entries = listDir(searchPath);
+      if (!entries) return [];
 
-      const dirInode = await getInode(inode);
-      if (!dirInode || dirInode.type !== "directory") return [];
-
-      const entries = await readDirectory(inode);
       return entries
         .filter((e) => e.name.startsWith(prefix))
         .map((e) => {
           const baseName = partial.includes("/")
             ? partial.slice(0, partial.lastIndexOf("/") + 1) + e.name
             : e.name;
-          return e.type === "directory" ? baseName + "/" : baseName;
+          return e.inode.type === "directory" ? baseName + "/" : baseName;
         });
     } catch {
       return [];
     }
   };
 
-  const executeCommand = async (input: string) => {
+  const runCommand = async (input: string) => {
     const trimmed = input.trim();
     if (!trimmed) return;
 
     try {
-      const tokens = lex(trimmed);
-      const ast = parse(tokens);
-
-      const result = await executeAST(ast, {
+      const context: ShellContext = {
         cwd,
         env: { ...env },
-        stdin: [],
-        stdout: [],
-        stderr: [],
-      });
+      };
+
+      if (trimmed === "clear") {
+        setHistory([]);
+        return;
+      }
+
+      const result = await executeCommand(trimmed, context);
 
       if (result.stdout.length > 0) {
         const output = result.stdout.join("\n");
@@ -274,7 +244,7 @@ export default function TerminalApp({ windowId }: TerminalAppProps) {
         ]);
       }
 
-      if (result.newCwd && result.newCwd !== cwd) {
+      if (result.newCwd) {
         setCwd(result.newCwd);
       }
 

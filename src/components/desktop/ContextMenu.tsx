@@ -10,7 +10,7 @@ interface ContextMenuProps {
 
 export function ContextMenu({ position, onClose }: ContextMenuProps) {
   const { openWindow } = useWindowStore();
-  const { createFile, createDirectory, pathToInode, inodeToPath } = useFileSystemStore();
+  const { createFile, createDirectory } = useFileSystemStore();
 
   if (!position) return null;
 
@@ -23,18 +23,12 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
   };
 
   const handleNewFile = async () => {
-    const rootInode = await pathToInode("/home/root");
-    if (rootInode) {
-      await createFile(rootInode, "new-file.txt", 0o644, "root", "root");
-    }
+    createFile("/home/root", "new-file.txt", "file", { permissions: 0o644, owner: "root", group: "root" });
     onClose();
   };
 
   const handleNewFolder = async () => {
-    const rootInode = await pathToInode("/home/root");
-    if (rootInode) {
-      await createDirectory(rootInode, "new-folder", 0o755, "root", "root");
-    }
+    createDirectory("/home/root", "new-folder", { permissions: 0o755, owner: "root", group: "root" });
     onClose();
   };
 
@@ -93,8 +87,8 @@ export function ContextMenu({ position, onClose }: ContextMenuProps) {
     <div
       className="fixed z-50 w-56 bg-gray-800 border border-gray-600 rounded-lg shadow-2xl overflow-hidden py-1"
       style={{
-        left: Math.min(position.x, window.innerWidth - 230),
-        top: Math.min(position.y, window.innerHeight - 300),
+        left: Math.min(position.x, globalThis.window.innerWidth - 230),
+        top: Math.min(position.y, globalThis.window.innerHeight - 300),
       }}
       onClick={(e) => e.stopPropagation()}
     >

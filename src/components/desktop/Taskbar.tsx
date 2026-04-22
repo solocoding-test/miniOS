@@ -43,7 +43,7 @@ export function Taskbar() {
     });
   };
 
-  const visibleWindows = windows.filter((w) => !w.isMinimized);
+  const windowsArray = Array.from(windows.values());
 
   const appLaunchers = [
     {
@@ -175,7 +175,7 @@ export function Taskbar() {
         <div className="w-px h-6 bg-gray-600 mx-1" />
 
         <div className="flex items-center gap-1">
-          {windows.map((w) => (
+          {windowsArray.map((w) => (
             <button
               key={w.id}
               className={`flex items-center gap-2 px-3 py-1.5 rounded text-sm transition-all ${

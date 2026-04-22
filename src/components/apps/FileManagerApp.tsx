@@ -23,13 +23,10 @@ type ViewMode = "icon" | "list";
 
 export default function FileManagerApp({ windowId }: FileManagerAppProps) {
   const {
-    pathToInode,
     inodeToPath,
-    readDirectory,
-    getInode,
     createFile,
     createDirectory,
-    deleteEntry,
+    deleteFile,
   } = useFileSystemStore();
 
   const { openWindow } = useWindowStore();
@@ -45,14 +42,25 @@ export default function FileManagerApp({ windowId }: FileManagerAppProps) {
   const loadDirectory = useCallback(async (path: string) => {
     setIsLoading(true);
     try {
-      const inode = await pathToInode(path);
-      if (!inode) {
+      const listDir = useFileSystemStore.getState().listDirectory;
+      const rawEntries = listDir(path);
+      if (!rawEntries) {
         setEntries([]);
         return;
       }
 
-      const dirEntries = await readDirectory(inode);
-      const sortedEntries = dirEntries.sort((a, b) => {
+      const convertedEntries: DirectoryEntry[] = rawEntries.map((e) => ({
+        name: e.name,
+        type: e.inode.type,
+        inode: e.inode.ino,
+        permissions: e.inode.permissions,
+        owner: e.inode.owner,
+        group: e.inode.group,
+        size: e.inode.size,
+        mtime: e.inode.mtime,
+      }));
+
+      const sortedEntries = convertedEntries.sort((a, b) => {
         if (a.type === b.type) {
           return a.name.localeCompare(b.name);
         }
@@ -129,37 +137,40 @@ export default function FileManagerApp({ windowId }: FileManagerAppProps) {
     }
   };
 
-  const handleNewFolder = async () => {
-    const inode = await pathToInode(currentPath);
-    if (inode) {
-      const name = prompt("Folder name:", "New Folder");
-      if (name) {
-        await createDirectory(inode, name, 0o755, "root", "root");
-        loadDirectory(currentPath);
-      }
+  const handleNewFolder = () => {
+    const name = prompt("Folder name:", "New Folder");
+    if (name) {
+      createDirectory(currentPath, name, { 
+        permissions: 0o755, 
+        owner: "root", 
+        group: "root" 
+      });
+      loadDirectory(currentPath);
     }
   };
 
-  const handleNewFile = async () => {
-    const inode = await pathToInode(currentPath);
-    if (inode) {
-      const name = prompt("File name:", "New File.txt");
-      if (name) {
-        await createFile(inode, name, 0o644, "root", "root", "");
-        loadDirectory(currentPath);
-      }
+  const handleNewFile = () => {
+    const name = prompt("File name:", "New File.txt");
+    if (name) {
+      createFile(currentPath, name, "file", { 
+        permissions: 0o644, 
+        owner: "root", 
+        group: "root",
+        content: "" 
+      });
+      loadDirectory(currentPath);
     }
   };
 
-  const handleDelete = async () => {
+  const handleDelete = () => {
     if (!selectedEntry) return;
     if (confirm(`Delete ${selectedEntry}?`)) {
-      const inode = await pathToInode(currentPath);
-      if (inode) {
-        await deleteEntry(inode, selectedEntry);
-        setSelectedEntry(null);
-        loadDirectory(currentPath);
-      }
+      const fullPath = currentPath === "/" 
+        ? `/${selectedEntry}` 
+        : `${currentPath}/${selectedEntry}`;
+      deleteFile(fullPath);
+      setSelectedEntry(null);
+      loadDirectory(currentPath);
     }
   };
 

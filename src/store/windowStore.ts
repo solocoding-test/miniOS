@@ -71,8 +71,8 @@ export const useWindowStore = create<WindowStore>((set, get) => ({
     const id = `window-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
     const { windows, windowsOrder, nextZIndex } = get();
 
-    const screenWidth = typeof window !== "undefined" ? window.innerWidth : 1920;
-    const screenHeight = typeof window !== "undefined" ? window.innerHeight - TASKBAR_HEIGHT : 1040;
+    const screenWidth = typeof globalThis.window !== "undefined" ? globalThis.window.innerWidth : 1920;
+    const screenHeight = typeof globalThis.window !== "undefined" ? globalThis.window.innerHeight - TASKBAR_HEIGHT : 1040;
 
     const width = options.width || WINDOW_DEFAULT_WIDTH;
     const height = options.height || WINDOW_DEFAULT_HEIGHT;
@@ -83,7 +83,7 @@ export const useWindowStore = create<WindowStore>((set, get) => ({
     const x = options.x ?? Math.max(0, (screenWidth - width) / 2 + offset);
     const y = options.y ?? Math.max(0, (screenHeight - height) / 2 + offset);
 
-    const window: WindowState = {
+    const newWindow: WindowState = {
       id,
       title: options.title || appType,
       x,
@@ -101,7 +101,7 @@ export const useWindowStore = create<WindowStore>((set, get) => ({
     };
 
     set((state) => ({
-      windows: new Map(state.windows).set(id, window),
+      windows: new Map(state.windows).set(id, newWindow),
       windowsOrder: [...state.windowsOrder, id],
       nextZIndex: state.nextZIndex + 1,
     }));
@@ -163,11 +163,11 @@ export const useWindowStore = create<WindowStore>((set, get) => ({
 
   maximizeWindow: (id) => {
     const { windows } = get();
-    const window = windows.get(id);
-    if (!window) return;
+    const win = windows.get(id);
+    if (!win) return;
 
-    const screenWidth = typeof window !== "undefined" ? window.innerWidth : 1920;
-    const screenHeight = typeof window !== "undefined" ? window.innerHeight - TASKBAR_HEIGHT : 1040;
+    const screenWidth = typeof globalThis.window !== "undefined" ? globalThis.window.innerWidth : 1920;
+    const screenHeight = typeof globalThis.window !== "undefined" ? globalThis.window.innerHeight - TASKBAR_HEIGHT : 1040;
 
     set((state) => {
       const newWindows = new Map(state.windows);

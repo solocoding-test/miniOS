@@ -34,9 +34,5 @@
     "files": [
       "static/chunks/_app-pages-browser_src_components_apps_TextEditorApp_tsx.js"
     ]
-  },
-  "lib/shell/executor.ts -> ./parser": {
-    "id": "lib/shell/executor.ts -> ./parser",
-    "files": []
   }
 }
